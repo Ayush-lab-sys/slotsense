@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlotSense Dashboard</title>
+<style>
+*{box-sizing:border-box} body{margin:0;font-family:system-ui,sans-serif;background:#f3f5fa;color:#1c2333}
+header{background:#1f2a52;color:#fff;padding:1rem;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+header h1{margin:0 auto 0 0;font-size:1.3rem}
+button,select,input{font:inherit;padding:.5rem .8rem;border-radius:8px;border:1px solid #c5cbe0;max-width:100%}
+button{background:#3d5afe;color:#fff;border:0;cursor:pointer} button.off{background:#8b93ad}
+nav{display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem}
+main{padding:0 1rem 2rem;max-width:960px;margin:auto}
+.card{background:#fff;border-radius:12px;padding:1rem;margin-bottom:1rem;box-shadow:0 2px 8px #0001;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:.6rem;margin:.6rem 0}
+.bin{color:#111;border:1px solid #c5cbe0;min-height:5.5rem}
+table{width:100%;border-collapse:collapse} td,th{padding:.4rem;border-bottom:1px solid #e3e6f0;text-align:left}
+.bars{display:flex;align-items:flex-end;gap:3px;height:60px} .bars i{width:14px;background:#3d5afe;border-radius:3px 3px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center} .muted{color:#667}
+.win{background:#dcf7e3;font-weight:bold} [hidden]{display:none}
+#msg{padding:0 1rem;font-weight:bold}
+</style>
+</head>
+<body>
+<header><h1>📦 SlotSense</h1><button id="demo">Load demo history</button></header>
+<nav></nav>
+<div id="msg"></div>
+<main>
+<section id="Map" class="card">
+  <p class="muted">A1 is closest to packing. Darker red means picked more. Tap a bin for details.</p>
+  <div class="row"><button id="now">Current layout</button><button id="next" class="off">Suggested layout</button></div>
+  <div class="grid" id="bins"></div><p id="detail"></p>
+</section>
+<section id="Add data" hidden>
+  <div class="card"><h2>Receive stock</h2>
+    <div class="row"><select id="rp"></select><select id="rb"></select><input id="rq" type="number" min="1" value="10"><button id="receive">Receive</button></div></div>
+  <div class="card"><h2>Place an order</h2>
+    <div class="row"><select id="op"></select><input id="oq" type="number" min="1" value="1"><button id="add">Add item</button><button id="place">Place order</button></div>
+    <p id="cart"></p><div id="picks"></div></div>
+</section>
+<section id="Insights" hidden>
+  <div class="card"><h2>Product demand</h2><p class="muted">Bars are weekly orders, oldest to newest. Score favours recent weeks.</p><div id="products"></div></div>
+  <div class="card"><h2>Keep these together</h2><p class="muted">Ordered together far more than chance.</p><div id="pairs"></div></div>
+  <div class="card"><h2>Worth moving at next restock</h2><div id="moves"></div><p id="why"></p></div>
+</section>
+<section id="Simulator" class="card" hidden>
+  <p class="muted">Replays past weeks under three rules. Lowest total wins.</p>
+  <p>Effort to move one product: <b id="cv"></b> steps<br><input id="cost" type="range" min="0" max="300" step="10" value="100"></p>
+  <p>Weeks a move should keep paying off: <b id="hv"></b><br><input id="horizon" type="range" min="1" max="12" value="4"></p>
+  <div id="sim"></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function el(tag, text, parent) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function table(target, heads, rows) {
+  const box = $(target); box.textContent = '';
+  if (!rows.length) return el('p', 'Nothing yet', box);
+  const t = el('table', null, box), h = t.insertRow();
+  heads.forEach(x => el('th', x, h));
+  rows.forEach(r => { const tr = t.insertRow(); r.forEach(v => {
+    const td = tr.insertCell(); v instanceof Node ? td.appendChild(v) : td.textContent = v; }); });
+  return t;
+}
+async function api(url, body) {
+  const options = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch(url, options);
+  if (!r.ok) throw new Error(r.status === 409 ? 'Not enough stock' : 'Request failed (' + r.status + ')');
+  return url === '/api/demo' ? r.text() : r.json();
+}
+let data, suggested = false, cart = [];
+
+async function load() {
+  const q = `?moveCost=${$('cost').value}&horizon=${$('horizon').value}`;
+  $('cv').textContent = $('cost').value; $('hv').textContent = $('horizon').value;
+  const [products, bins, stock, heat, ins] = await Promise.all(
+    ['products', 'bins', 'stock', 'heatmap', 'insights' + q].map(p => api('/api/' + p)));
+  data = { products, bins, stock, heat, ins };
+  for (const [id, list, label] of [['rp', products, 'name'], ['op', products, 'name'], ['rb', bins, 'code']]) {
+    const s = $(id), old = s.value; s.textContent = '';
+    list.forEach(x => el('option', x[label], s).value = x.id);
+    if (old) s.value = old;
+  }
+  drawMap(); drawInsights(); drawSim();
+}
+
+function drawMap() {
+  const held = {};
+  data.bins.forEach(b => held[b.code] = data.stock.filter(s => s.bin.code === b.code && s.quantity > 0)
+    .map(s => ({ name: s.product.name, qty: s.quantity })));
+  if (suggested) data.ins.moves.forEach(m => {
+    const a = held[m.from].filter(x => x.name === m.product), b = held[m.to].filter(x => x.name === m.swapWith);
+    held[m.from] = held[m.from].filter(x => !a.includes(x)).concat(b);
+    held[m.to] = held[m.to].filter(x => !b.includes(x)).concat(a);
+  });
+  const max = Math.max(1, ...data.heat.map(h => h.picks));
+  $('bins').textContent = ''; $('detail').textContent = '';
+  [...data.bins].sort((a, b) => a.distance - b.distance).forEach(b => {
+    const picks = data.heat.find(h => h.code === b.code)?.picks || 0;
+    const names = held[b.code].map(x => x.name).join(', ') || 'Empty';
+    const card = el('button', `${b.code}: ${names}`, $('bins'));
+    card.className = 'bin';
+    card.style.background = suggested ? '#e8edff' : `hsl(0,85%,${100 - picks / max * 40}%)`;
+    card.onclick = () => $('detail').textContent = `${b.code} is ${b.distance} steps away. ` +
+      (held[b.code].map(x => `${x.name}: ${x.qty} units`).join(', ') || 'Nothing stored') +
+      (suggested ? '' : `. Picked ${picks} times.`);
+  });
+}
+
+function drawInsights() {
+  const max = Math.max(1, ...data.ins.products.flatMap(p => p.weekly));
+  table('products', ['Product', 'Label', 'Score', 'Weekly orders'], data.ins.products.map(p => {
+    const bars = el('div'); bars.className = 'bars';
+    p.weekly.slice(-8).forEach(n => { const i = el('i', null, bars); i.style.height = n / max * 100 + '%'; i.title = n; });
+    return [p.name, p.label, p.score, bars];
+  }));
+  table('pairs', ['Product', 'With', 'Times', 'Lift'], data.ins.pairs.map(x => [x.first, x.second, x.together, x.lift]));
+  $('why').textContent = '';
+  table('moves', ['Move', 'From → To', 'Net saving', ''], data.ins.moves.map(m => {
+    const b = el('button', 'Why?');
+    b.onclick = () => {
+      const score = name => data.ins.products.find(p => p.name === name)?.score ?? 0;
+      $('why').textContent = `${m.product} (score ${score(m.product)}) goes from ${m.from} to ${m.to}` +
+        (m.swapWith ? `, swapping with ${m.swapWith} (score ${score(m.swapWith)})` : '') +
+        `. Over ${$('horizon').value} weeks the walking saved beats the moving effort by ${m.netSaving} steps.`;
+    };
+    return [m.swapWith ? `${m.product} ⇄ ${m.swapWith}` : m.product, `${m.from} → ${m.to}`, m.netSaving, b];
+  }));
+}
+
+function drawSim() {
+  const s = data.ins.simulation, best = Math.min(...s.map(r => r.total));
+  const t = table('sim', ['Strategy', 'Walking', 'Moving', 'Total'], s.map(r => [r.strategy, r.walking, r.moving, r.total]));
+  if (t.rows) s.forEach((r, i) => { if (r.total === best && best > 0) t.rows[i + 1].className = 'win'; });
+}
+
+async function run(action) {
+  $('msg').textContent = '';
+  try { const message = await action(); await load(); if (message) $('msg').textContent = message; }
+  catch (e) { $('msg').textContent = e.message; }
+}
+function showCart() {
+  $('cart').textContent = cart.map(i => `${i.name} × ${i.quantity}`).join(', ');
+}
+document.querySelectorAll('main > section').forEach(s => {
+  const b = el('button', s.id, document.querySelector('nav'));
+  b.onclick = () => document.querySelectorAll('main > section').forEach(x => x.hidden = x !== s);
+});
+for (const id of ['now', 'next']) $(id).onclick = () => {
+  suggested = id === 'next';
+  $('now').className = suggested ? 'off' : ''; $('next').className = suggested ? '' : 'off';
+  drawMap();
+};
+$('demo').onclick = () => run(() => api('/api/demo', {}));
+$('receive').onclick = () => run(async () => {
+  await api('/api/stock/receive', { productId: +$('rp').value, binId: +$('rb').value, quantity: +$('rq').value });
+  return 'Stock received';
+});
+$('add').onclick = () => {
+  cart.push({ productId: +$('op').value, name: $('op').selectedOptions[0].text, quantity: +$('oq').value });
+  showCart();
+};
+$('place').onclick = () => run(async () => {
+  if (!cart.length) return 'Add an item first';
+  const order = await api('/api/orders', { items: cart });
+  cart = []; showCart();
+  table('picks', ['Step', 'Bin', 'Product', 'Qty'], order.pickList.map((p, i) => [i + 1, p.bin.code, p.product.name, p.quantity]));
+  return 'Order placed. Follow the pick list below.';
+});
+$('cost').onchange = $('horizon').onchange = () => run(() => null);
+run(() => null);
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SlotSense Insights</title>
+<style>
+  body { font-family: sans-serif; margin: 2rem; }
+  table { border-collapse: collapse; margin-bottom: 1.5rem; }
+  th, td { border: 1px solid #ccc; padding: .4rem .8rem; text-align: left; }
+</style>
+</head>
+<body>
+<h1>SlotSense Insights</h1>
+<button id="demo">Load demo history</button>
+<div id="out"></div>
+<script>
+function table(title, rows) {
+  const out = document.getElementById('out');
+  out.appendChild(document.createElement('h2')).textContent = title;
+  if (!rows.length) { out.appendChild(document.createElement('p')).textContent = 'Nothing yet'; return; }
+  const t = out.appendChild(document.createElement('table'));
+  const head = t.insertRow();
+  Object.keys(rows[0]).forEach(k => head.appendChild(document.createElement('th')).textContent = k);
+  rows.forEach(r => { const tr = t.insertRow(); Object.values(r).forEach(v => tr.insertCell().textContent = v); });
+}
+function load() {
+  fetch('/api/insights').then(r => r.json()).then(d => {
+    document.getElementById('out').textContent = '';
+    table('Product behaviour', d.products);
+    table('Keep these together', d.pairs);
+    table('Worth moving at next restock', d.moves);
+    table('Strategy simulator (lower total is better)', d.simulation);
+  });
+}
+document.getElementById('demo').onclick = () => fetch('/api/demo', { method: 'POST' }).then(load);
+load();
+</script>
+</body>
+</html>

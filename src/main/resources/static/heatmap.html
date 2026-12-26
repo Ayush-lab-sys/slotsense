@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SlotSense Heatmap</title>
+<style>
+  body { font-family: sans-serif; margin: 2rem; }
+  #grid { display: grid; gap: .5rem; justify-content: start; grid-auto-columns: 7rem; }
+  .bin { height: 5rem; border: 1px solid #ccc; border-radius: 6px; display: flex;
+         flex-direction: column; align-items: center; justify-content: center; color: #000; }
+</style>
+</head>
+<body>
+<h1>Pick Heatmap</h1>
+<p>Darker red means picked more often. Dispatch is near A1.</p>
+<div id="grid"></div>
+<script>
+fetch('/api/heatmap').then(r => r.json()).then(bins => {
+  const max = Math.max(1, ...bins.map(b => b.picks));
+  for (const b of bins) {
+    const cell = document.createElement('div');
+    cell.className = 'bin';
+    cell.style.gridRow = b.rowNo;
+    cell.style.gridColumn = b.colNo;
+    cell.style.background = `hsl(0, 85%, ${100 - (b.picks / max) * 45}%)`;
+    cell.textContent = `${b.code}: ${b.picks} picks`;
+    document.getElementById('grid').appendChild(cell);
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SlotSense Suggestions</title>
+<style>
+  body { font-family: sans-serif; margin: 2rem; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: .5rem 1rem; text-align: left; }
+  #score { font-size: 1.3rem; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Slotting Suggestions</h1>
+<p id="score"></p>
+<table>
+  <thead><tr><th>Product</th><th>Picks</th><th>Now in</th><th>Move to</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+fetch('/api/slotting').then(r => r.json()).then(d => {
+  document.getElementById('score').textContent =
+    `Walking distance: ${d.before} before, ${d.after} after (${d.savedPercent}% saved)`;
+  for (const s of d.suggestions) {
+    const tr = document.getElementById('rows').insertRow();
+    for (const v of [s.product, s.picks, s.currentBin, s.suggestedBin])
+      tr.insertCell().textContent = v;
+  }
+});
+</script>
+</body>
+</html>

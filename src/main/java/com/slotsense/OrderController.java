@@ -1,5 +1,6 @@
 package com.slotsense;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -12,8 +13,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class OrderController {
     private final StockRepository stocks;
     private final CustomerOrderRepository orders;
+    private final PalletRepository pallets;
 
-    public OrderController(StockRepository stocks, CustomerOrderRepository orders) {
+    public OrderController(StockRepository stocks, CustomerOrderRepository orders,
+                           PalletRepository pallets) {
+        this.pallets = pallets;
         this.stocks = stocks;
         this.orders = orders;
     }
@@ -37,7 +41,9 @@ public class OrderController {
                 int take = Math.min(needed, s.getQuantity());
                 s.add(-take);
                 needed -= take;
-                order.getPickList().add(new PickLine(s.getProduct(), s.getBin(), take));
+                PickLine line = new PickLine(s.getProduct(), s.getBin(), take);
+                line.setLpns(takeFromPallets(s, take));
+                order.getPickList().add(line);
             }
             if (needed > 0) {
                 // Throwing here rolls back the whole order
@@ -46,5 +52,19 @@ public class OrderController {
         }
         order.getPickList().sort(Comparator.comparingInt((PickLine p) -> p.getBin().getDistance()));
         return orders.save(order);
+    }
+
+    private String takeFromPallets(Stock stock, int needed) {
+        List<String> used = new ArrayList<>();
+        for (Pallet p : pallets.findByProductIdAndBinIdAndQuantityGreaterThanOrderById(
+                stock.getProduct().getId(), stock.getBin().getId(), 0)) {
+            if (needed == 0) break;
+            int take = Math.min(needed, p.getQuantity());
+            p.take(take);
+            needed -= take;
+            used.add(p.getLpn() + " (" + take + ")");
+        }
+        if (needed > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Pallet stock mismatch");
+        return String.join(", ", used);
     }
 }

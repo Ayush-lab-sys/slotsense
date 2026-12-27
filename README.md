@@ -1,4 +1,6 @@
-# SlotSense: Smart Warehouse Slotting System
+# Warehouse Management System with Smart Slotting
+
+SKU and LPN (pallet) level tracking: receiving, putaway, picking and pallet moves.
 
 Learns from order history and recommends moving stock only when the saving beats the moving cost.
 

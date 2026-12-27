@@ -35,6 +35,8 @@ table{width:100%;border-collapse:collapse} td,th{padding:.4rem;border-bottom:1px
 <section id="Add data" hidden>
   <div class="card"><h2>Receive stock</h2>
     <div class="row"><select id="rp"></select><select id="rb"></select><input id="rq" type="number" min="1" value="10"><button id="receive">Receive</button></div></div>
+  <div class="card"><h2>Pallets (LPN)</h2>
+    <div class="row"><select id="ml"></select><select id="mb"></select><button id="move">Move pallet</button></div><div id="pallets"></div></div>
   <div class="card"><h2>Place an order</h2>
     <div class="row"><select id="op"></select><input id="oq" type="number" min="1" value="1"><button id="add">Add item</button><button id="place">Place order</button></div>
     <p id="cart"></p><div id="picks"></div></div>
@@ -79,14 +81,16 @@ let data, suggested = false, cart = [];
 async function load() {
   const q = `?moveCost=${$('cost').value}&horizon=${$('horizon').value}`;
   $('cv').textContent = $('cost').value; $('hv').textContent = $('horizon').value;
-  const [products, bins, stock, heat, ins] = await Promise.all(
-    ['products', 'bins', 'stock', 'heatmap', 'insights' + q].map(p => api('/api/' + p)));
+  const [products, bins, stock, heat, ins, pallets] = await Promise.all(
+    ['products', 'bins', 'stock', 'heatmap', 'insights' + q, 'pallets'].map(p => api('/api/' + p)));
   data = { products, bins, stock, heat, ins };
-  for (const [id, list, label] of [['rp', products, 'name'], ['op', products, 'name'], ['rb', bins, 'code']]) {
+  for (const [id, list, label] of [['rp', products, 'name'], ['op', products, 'name'], ['rb', bins, 'code'], ['mb', bins, 'code'], ['ml', pallets, 'lpn']]) {
     const s = $(id), old = s.value; s.textContent = '';
     list.forEach(x => el('option', x[label], s).value = x.id);
+    if (id === 'rb') { const auto = el('option', 'Auto putaway'); auto.value = ''; s.prepend(auto); s.value = ''; }
     if (old) s.value = old;
   }
+  table('pallets', ['LPN', 'Product', 'Bin', 'Qty'], pallets.map(p => [p.lpn, p.product.name, p.bin.code, p.quantity]));
   drawMap(); drawInsights(); drawSim();
 }
 
@@ -159,8 +163,12 @@ for (const id of ['now', 'next']) $(id).onclick = () => {
 };
 $('demo').onclick = () => run(() => api('/api/demo', {}));
 $('receive').onclick = () => run(async () => {
-  await api('/api/stock/receive', { productId: +$('rp').value, binId: +$('rb').value, quantity: +$('rq').value });
-  return 'Stock received';
+  const pallet = await api('/api/stock/receive', { productId: +$('rp').value, binId: $('rb').value ? +$('rb').value : null, quantity: +$('rq').value });
+  return `Received ${pallet.lpn} into ${pallet.bin.code}`;
+});
+$('move').onclick = () => run(async () => {
+  const pallet = await api('/api/pallets/move', { lpn: $('ml').selectedOptions[0].text, binId: +$('mb').value });
+  return `${pallet.lpn} is now in ${pallet.bin.code}`;
 });
 $('add').onclick = () => {
   cart.push({ productId: +$('op').value, name: $('op').selectedOptions[0].text, quantity: +$('oq').value });
@@ -170,7 +178,7 @@ $('place').onclick = () => run(async () => {
   if (!cart.length) return 'Add an item first';
   const order = await api('/api/orders', { items: cart });
   cart = []; showCart();
-  table('picks', ['Step', 'Bin', 'Product', 'Qty'], order.pickList.map((p, i) => [i + 1, p.bin.code, p.product.name, p.quantity]));
+  table('picks', ['Step', 'Bin', 'Product', 'Qty', 'Pick from LPN'], order.pickList.map((p, i) => [i + 1, p.bin.code, p.product.name, p.quantity, p.lpns]));
   return 'Order placed. Follow the pick list below.';
 });
 $('cost').onchange = $('horizon').onchange = () => run(() => null);

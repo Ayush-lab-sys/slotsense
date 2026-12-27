@@ -11,6 +11,8 @@ public class PickLine {
     @ManyToOne(optional = false)
     private Bin bin;
     private int quantity;
+    @Column(length = 1000)
+    private String lpns; // which pallets to pick from
 
     protected PickLine() {}
     public PickLine(Product product, Bin bin, int quantity) {
@@ -21,5 +23,7 @@ public class PickLine {
 
     public Product getProduct() { return product; }
     public Bin getBin() { return bin; }
+    public void setLpns(String lpns) { this.lpns = lpns; }
+    public String getLpns() { return lpns; }
     public int getQuantity() { return quantity; }
 }
